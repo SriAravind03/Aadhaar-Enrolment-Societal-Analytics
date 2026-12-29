@@ -1,79 +1,53 @@
 # Aadhaar Enrolment Societal Analytics
 
-Analytics on Aadhaar enrolment records: demand trends over time, district pressure, pincode growth clusters, abnormal surges and a 60-day forecast. It ships two front ends built on the same analysis modules:
+Explore enrolment totals, compare districts and review unusual records. The example contains **24,350 synthetic rows** covering six states and 30 districts. The data cannot establish migration, fraud or demand for a particular service.
 
-- **Website** (`docs/`): a static, fully responsive dashboard with state and district filters. Open `docs/index.html` in a browser, or host the `docs/` folder on GitHub Pages.
-- **Streamlit app** (`app.py`): the live, interactive version.
+Open `docs/index.html` for the precomputed dashboard. Choose a state to enable the district menu. Districts with matching names stay separate. Use the Streamlit app to work with local aggregates and download daily totals for the current selection.
 
-> The bundled dataset (`data/sample_aadhaar.csv`) is **synthetic**. It exists so everything runs out of the box. Put your real file at `data/aadhaar.csv` to use it instead.
+## Run locally
 
-## Project layout
-
-```
-app.py                      Streamlit dashboard
-preprocess.py               Load and clean the CSV (dates, totals)
-analysis.py                 Trends, district pressure, K-means pincode clusters
-anomaly.py                  Isolation Forest surge detection
-forecast.py                 Prophet 60-day forecast
-build_site_data.py          Runs the modules for every filter choice -> docs/data.js
-requirements.txt            Python dependencies
-data/sample_aadhaar.csv     Synthetic sample data
-scripts/generate_sample_data.py   Regenerates the sample data
-docs/index.html             The website
-docs/data.js                Pre-computed results the website reads
-```
-
-## Dataset format
-
-A CSV with these columns (dates are day-first, e.g. `25-03-2025`):
-
-| column | meaning |
-|---|---|
-| `date` | enrolment date, `dd-mm-yyyy` |
-| `state`, `district` | location names |
-| `pincode` | 6-digit pincode |
-| `age_0_5`, `age_5_17`, `age_18_greater` | enrolments by age group |
-
-`total` is computed as the sum of the three age columns.
-
-## Run it
-
-```bash
+```sh
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+# On Windows PowerShell use .\.venv\Scripts\Activate.ps1
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run app.py
 ```
 
-**Streamlit app**
+Streamlit looks for `data/aadhaar.csv` next to the app. If the file is absent it loads `data/sample_aadhaar.csv` and displays a sample notice. Provide only aggregate counts. Leave out Aadhaar numbers, names and personal details.
 
-```bash
-streamlit run app.py
+## Input CSV
+
+| Column | Expected value |
+| --- | --- |
+| `date` | Day first, such as `02-03-2025`, or ISO, such as `2025-03-02` |
+| `state`, `district` | Nonempty names |
+| `pincode` | Six digits, stored as text to preserve leading zeros. Five digits are accepted for the bundled sample. |
+| `age_0_5`, `age_5_17`, `age_18_greater` | Nonnegative whole counts of up to ten digits |
+
+Invalid rows are skipped and counted. Missing columns or an entirely invalid file stop processing with a message. A blank count is missing data. Enter an explicit zero when the observed count was zero.
+
+## Build the static dashboard
+
+```sh
+python build_site_data.py
 ```
 
-**Website**
+The default build reads **only the bundled sample** and refreshes `docs/data.js`. The website loads that file directly. To preview another aggregate dataset, copy `docs/index.html` to a separate local folder and write the data beside it.
 
-```bash
-python build_site_data.py          # uses data/aadhaar.csv if present, else the sample
-# then open docs/index.html in a browser
+```sh
+python build_site_data.py --input data/aadhaar.csv --output private-preview/data.js
 ```
 
-To use a file elsewhere: `python build_site_data.py --input path/to/file.csv`.
+Keep private results out of version control. Anyone with access to the published site can read its data file, including the PIN codes, reported totals and unusual records. For a public GitHub Pages deployment, use the `main` branch and `/docs` folder with the synthetic sample.
 
-Whenever the data changes, run `build_site_data.py` again so `docs/data.js` is refreshed.
+## How to read the charts
 
-## Publish the website on GitHub Pages
+- Daily totals sum the three age groups. The website smooths the line over seven calendar days and treats gaps as zero for that line. Streamlit shows observed daily totals.
+- District comparisons use mean enrolments per record. PIN codes are grouped by average volume into up to three ordered tiers. One distinct average yields a single tier.
+- Isolation Forest flags unusual totals for review with a contamination setting of 3%. It skips constant data or fewer than three records.
+- Prophet estimates the next 60 days. The rest of the dashboard remains available when there are fewer than two dates or the model is unavailable. Estimates from a short history can be unreliable.
 
-Repository **Settings > Pages > Build and deployment**: choose *Deploy from a branch*, branch `main`, folder `/docs`.
+## Tests
 
-## How the analysis works
-
-- **Trends:** total enrolments per day.
-- **District pressure:** mean enrolments per record by district. Districts above twice the average are flagged for new enrolment centres.
-- **Clusters:** K-means (k=3) on each pincode's average, giving low, medium and high volume tiers.
-- **Anomalies:** Isolation Forest (3% contamination) on record totals.
-- **Forecast:** Prophet with yearly seasonality, 60 days ahead.
-
-## Notes
-
-- Prophet is required (`forecast.py` imports it). If `pip install prophet` fails on your system, see the Prophet install guide.
-- The website needs internet only to load its fonts. Without it, it falls back to system fonts.
+Run `python -m unittest -v` from the project root. The suite uses temporary fixtures, including two states with a district of the same name, and leaves the published sample unchanged.

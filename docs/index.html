@@ -36,6 +36,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 var(--bod
 header{padding-top:36px}
 h1{font:700 clamp(28px,4.4vw,46px)/1.05 var(--display);letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
 .lede{color:var(--ink2);max-width:62ch;margin:0}
+[hidden]{display:none!important}
 .sample{display:inline-block;margin-top:14px;padding:4px 10px;border-radius:6px;background:var(--warn-bg);color:var(--ink);font-size:13px}
 .bar{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin:28px 0 20px;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
 .bar label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink2);font-weight:500}
@@ -88,7 +89,7 @@ footer{margin-top:28px;color:var(--muted);font-size:13px;max-width:80ch}
 <header>
   <h1>Aadhaar Enrolment Societal Analytics</h1>
   <p class="lede" id="lede"></p>
-  <span class="sample" id="sampleNote" hidden>This site is showing synthetic sample data. Run <code>build_site_data.py</code> on your own dataset to replace it.</span>
+  <span class="sample" id="sampleNote" hidden>These figures are synthetic examples.</span>
 </header>
 
 <div class="bar" role="group" aria-label="Filters">
@@ -109,8 +110,8 @@ footer{margin-top:28px;color:var(--muted);font-size:13px;max-width:80ch}
   <p class="sub" id="trendSub"></p>
   <div class="legend">
     <span><i style="background:var(--s1)"></i>Daily enrolments (7-day average)</span>
-    <span><i class="dash"></i>Prophet forecast</span>
-    <span><i class="tick"></i>Day with the most abnormal records</span>
+    <span id="forecastKey"><i class="dash"></i>Prophet forecast</span>
+    <span><i class="tick"></i>Days with flagged records</span>
   </div>
   <div id="trend"></div>
 </section>
@@ -118,25 +119,25 @@ footer{margin-top:28px;color:var(--muted);font-size:13px;max-width:80ch}
 <div class="grid">
   <section class="panel" aria-labelledby="h-press">
     <h2 id="h-press">District enrolment pressure</h2>
-    <p class="sub">Average enrolments per record. Districts well above the average need more enrolment capacity.</p>
+    <p class="sub">Average enrolments per record. Compare these values with local context before drawing conclusions.</p>
     <div id="press"></div>
   </section>
   <section class="panel" aria-labelledby="h-clu">
-    <h2 id="h-clu">Pincode growth clusters</h2>
-    <p class="sub">K-means groups pincodes into three volume tiers.</p>
+    <h2 id="h-clu">PIN code volume groups</h2>
+    <p class="sub">Groups reflect the average count per record for each PIN code.</p>
     <div class="legend" id="cluLegend"></div>
     <div id="clu"></div>
   </section>
 </div>
 
 <section class="panel full" aria-labelledby="h-anom">
-  <h2 id="h-anom">Abnormal enrolment surges</h2>
+  <h2 id="h-anom">Unusual enrolment counts</h2>
   <p class="sub" id="anomSub"></p>
-  <div class="tablewrap" tabindex="0" role="region" aria-label="Surge table" id="anomWrap"></div>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Records for review" id="anomWrap"></div>
 </section>
 
 <section class="panel full" aria-labelledby="h-ins">
-  <h2 id="h-ins">Policy insights</h2>
+  <h2 id="h-ins">What to review</h2>
   <ul class="insights" id="insights"></ul>
 </section>
 
@@ -168,8 +169,8 @@ function hideTip(){tip.style.opacity=0}
 
 var state="ALL",district="ALL";
 
-function key(){return district!=="ALL"?"d:"+district:state!=="ALL"?"s:"+state:"ALL"}
-function scope(){return district!=="ALL"?district:state!=="ALL"?state:"all states"}
+function key(){return district!=="ALL"?"d:"+JSON.stringify([state,district]):state!=="ALL"?"s:"+state:"ALL"}
+function scope(){return district!=="ALL"?district+", "+state:state!=="ALL"?state:"all states"}
 
 /* ---------- filters ---------- */
 function fillStates(){
@@ -177,15 +178,15 @@ function fillStates(){
   Object.keys(D.states).sort().forEach(function(n){s.insertAdjacentHTML("beforeend",'<option value="'+esc(n)+'">'+esc(n)+"</option>")});
 }
 function fillDistricts(){
-  var d=$("district"),list=state==="ALL"?[].concat.apply([],Object.keys(D.states).map(function(k){return D.states[k]})):D.states[state];
-  d.innerHTML='<option value="ALL">All districts</option>';
+  var d=$("district"),list=state==="ALL"?[]:D.states[state];
+  d.disabled=state==="ALL";
+  d.innerHTML='<option value="ALL">'+(d.disabled?"Choose a state first":"All districts")+'</option>';
   list.slice().sort().forEach(function(n){d.insertAdjacentHTML("beforeend",'<option value="'+esc(n)+'">'+esc(n)+"</option>")});
   d.value=district;
 }
 $("state").addEventListener("change",function(e){state=e.target.value;district="ALL";fillDistricts();render()});
 $("district").addEventListener("change",function(e){
   district=e.target.value;
-  if(district!=="ALL"){for(var s in D.states){if(D.states[s].indexOf(district)>-1){state=s;break}}$("state").value=state;fillDistricts()}
   render();
 });
 $("reset").addEventListener("click",function(){state="ALL";district="ALL";$("state").value="ALL";fillDistricts();render()});
@@ -212,6 +213,8 @@ function renderTrend(S){
   var span=t[t.length-1]-t[0]+1,daily=new Array(span).fill(0);
   t.forEach(function(d,i){daily[d-t[0]]=v[i]});
   var ft=S.forecast.t,fv=S.forecast.v;
+  $("h-trend").textContent=ft.length?"Enrolment trend and 60-day forecast":"Enrolment trend";
+  $("forecastKey").hidden=!ft.length;
   var all=daily.concat(fv);
   var sm=all.map(function(_,i){var a=Math.max(0,i-6),s=0;for(var j=a;j<=i;j++)s+=all[j];return s/(i-a+1)});
   var avg=sm.slice(0,daily.length);fv=sm.slice(daily.length);
@@ -249,7 +252,7 @@ function renderTrend(S){
   hit.addEventListener("pointermove",move);
   hit.addEventListener("pointerleave",function(){cross.setAttribute("opacity",0);dot.setAttribute("opacity",0);hideTip()});
   var last=fv.length?fv[fv.length-1]:null,tot=S.kpi.total;
-  $("trendSub").textContent="Enrolments in "+scope()+" from "+fd(t[0])+" to "+fd(t[t.length-1])+" ("+fmt(tot)+" in total)."+(last!==null?" The forecast runs "+ft.length+" days beyond the last record.":"");
+  $("trendSub").textContent="Enrolments in "+scope()+" from "+fd(t[0])+" to "+fd(t[t.length-1])+" ("+fmt(tot)+" in total)."+(last!==null?" The forecast runs "+ft.length+" days beyond the last record.":" No forecast is available for this selection.");
 }
 
 /* ---------- district pressure ---------- */
@@ -267,7 +270,7 @@ function renderPressure(S){
     var bar=el("rect",{x:m.l,y:y+5,width:Math.max(2,X(r[1])-m.l),height:rh-10,rx:3,fill:hl||over?"var(--accent)":"var(--s1)"},svg);
     var v=el("text",{x:X(r[1])+6,y:y+rh/2+4},svg);v.textContent=r[1].toFixed(1);
     var hit=el("rect",{x:0,y:y,width:W,height:rh,fill:"transparent"},svg);
-    hit.addEventListener("pointermove",function(ev){showTip("<b>"+esc(r[0])+"</b><br>"+r[1].toFixed(2)+" per record<br>"+(r[1]/S.pressure.mean).toFixed(1)+"x the state average",ev.clientX,ev.clientY)});
+    hit.addEventListener("pointermove",function(ev){showTip("<b>"+esc(r[0])+"</b><br>"+r[1].toFixed(2)+" per record<br>"+(S.pressure.mean?(r[1]/S.pressure.mean).toFixed(1)+"x the average":"Zero average"),ev.clientX,ev.clientY)});
     hit.addEventListener("pointerleave",hideTip);
   });
   var mx=X(S.pressure.mean);
@@ -303,22 +306,22 @@ function renderClusters(S){
 /* ---------- anomalies ---------- */
 function renderAnomalies(S){
   var a=S.anomalies,w=$("anomWrap");
-  $("anomSub").textContent=a.n?(a.n+" records in "+scope()+" were flagged by the Isolation Forest. The "+Math.min(a.n,a.rows.length)+" largest are listed, with the size of each against that pincode's usual day."):"No abnormal surges were found for this selection.";
+  $("anomSub").textContent=a.n?(a.n+" records in "+scope()+" were flagged by the Isolation Forest. The "+Math.min(a.n,a.rows.length)+" largest are listed, with the size of each relative to that PIN code's average record."):"No records were flagged in this selection.";
   if(!a.rows.length){w.innerHTML='<div class="empty">Nothing to review.</div>';return}
   w.innerHTML="<table><thead><tr><th>Date</th><th>District</th><th class=n>Pincode</th><th class=n>Enrolments</th><th class=n>Versus usual</th></tr></thead><tbody>"+
-    a.rows.map(function(r){return"<tr><td>"+fd(r[0])+"</td><td>"+esc(r[1])+"</td><td class=n>"+r[2]+"</td><td class=n>"+fmt(r[3])+"</td><td class=n><span class=pill>"+r[4].toFixed(1)+"x</span></td></tr>"}).join("")+"</tbody></table>";
+    a.rows.map(function(r){return"<tr><td>"+fd(r[0])+"</td><td>"+esc(r[1])+"</td><td class=n>"+r[2]+"</td><td class=n>"+fmt(r[3])+"</td><td class=n><span class=pill>"+(r[4]===null?"n/a":r[4].toFixed(1)+"x")+"</span></td></tr>"}).join("")+"</tbody></table>";
 }
 
-/* ---------- insights (same rules as app.py) ---------- */
+/* ---------- descriptive insights ---------- */
 function renderInsights(S){
   var out=[];
-  if(S.anomalies.n>10)out.push(["warn","Surges","Sudden regional surges detected. This may be migration or an event driving demand."]);
-  if(S.pressure.max>S.pressure.mean*2){
+  if(S.anomalies.n)out.push(["warn","Review",fmt(S.anomalies.n)+" unusual records. Check the source data before inferring a cause."]);
+  if(S.pressure.rows.some(function(r){return r[1]>S.pressure.mean*2})){
     var top=S.pressure.rows.filter(function(r){return r[1]>S.pressure.mean*2}).map(function(r){return r[0]});
-    out.push(["info","High load","Districts with unusually high load"+(top.length?" ("+top.join(", ")+")":"")+". Consider new enrolment centres."]);
+    out.push(["info","High volume","District averages above twice the overall mean include "+top.join(", ")+"."]);
   }
-  out.push(["ok","Status","System operating within expected patterns."]);
-  $("insights").innerHTML=out.map(function(o){return'<li class="'+o[0]+'"><b>'+o[1]+"</b><span>"+o[2]+"</span></li>"}).join("");
+  if(!out.length)out.push(["ok","Summary","No records or districts crossed the review thresholds."]);
+  $("insights").innerHTML=out.map(function(o){return'<li class="'+o[0]+'"><b>'+o[1]+"</b><span>"+esc(o[2])+"</span></li>"}).join("");
 }
 
 function render(){
@@ -326,7 +329,7 @@ function render(){
   renderKpis(S);renderTrend(S);renderPressure(S);renderClusters(S);renderAnomalies(S);renderInsights(S);
 }
 
-$("lede").textContent="How enrolment demand moves across states, districts and pincodes, where it is surging, and what the next 60 days are likely to look like. "+fmt(D.meta.records)+" records from "+fd(Math.round((Date.parse(D.meta.start)-T0)/DAY))+" to "+new Date(Date.parse(D.meta.end)).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})+".";
+$("lede").textContent="How enrolment demand moves across states, districts and pincodes, with estimates for the next 60 days when available. "+fmt(D.meta.records)+" records from "+fd(Math.round((Date.parse(D.meta.start)-T0)/DAY))+" to "+new Date(Date.parse(D.meta.end)).toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"})+".";
 if(D.meta.sample)$("sampleNote").hidden=false;
 fillStates();fillDistricts();render();
 var rt;addEventListener("resize",function(){clearTimeout(rt);rt=setTimeout(render,120)});

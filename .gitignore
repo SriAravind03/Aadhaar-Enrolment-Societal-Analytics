@@ -8,3 +8,4 @@ __pycache__/
 
 # Your real dataset stays local; the synthetic sample is committed
 data/aadhaar.csv
+private-preview/
